@@ -6,6 +6,8 @@
 
 更新日期为 2026-12-01。
 
+在 `radiation-ssh-container` 上复现时，先按[容器运行环境说明](NeCT_容器运行环境.md)激活 `nect-repro`，然后执行第 4.1 节的静态 Demo。环境说明记录了此容器的路径、离线安装和结果验证方式。
+
 | 项目 | 说明 |
 | --- | --- |
 | 目标论文 | *Implicit neural representation for fast 4D computed tomography of multiphase flow in porous media*，Communications Physics 8, 339 (2025) |
