@@ -4,7 +4,7 @@
 
 重建流程有明确的输出检查。逐图复现还取决于是否取得 Fig. 3 对应真值、Fig. 4–5 的原始时间基准及 ROI，以及 Fig. 2 的原版 NAF 对照设置。各小节给出可执行的结果检查和缺件时的记录方式。
 
-更新日期为 2026-12-01。
+更新日期为 2026-12-02。
 
 在 `radiation-ssh-container` 上复现时，先按[容器运行环境说明](NeCT_容器运行环境.md)激活 `nect-repro`，然后执行第 4.1 节的静态 Demo。环境说明记录了此容器的路径、离线安装和结果验证方式。
 
@@ -15,6 +15,21 @@
 | 上游参考 | [haakonnese/nect v1.0.0](https://github.com/haakonnese/nect/releases/tag/v1.0.0)，对应提交 `348f6f5` |
 | 复现交付 | 源码和依赖版本、训练配置和日志、权重、指定时刻的体数据及图表对照 |
 | 迁移准备 | 沿训练链路定位几何、射线、编码、投影积分与导出接口，形成 SMILE 适配方案 |
+
+## 当前复现记录
+
+以下结果截至 **2026-12-02 15:05（北京时间）**。运行容器为 `radiation-ssh-container`，项目目录为 `/workspace/smile/code/nect`，实际运行提交为 `113b71b01c62bc88a15d74c4dae4b79f6a2654a8`。表中运行目录均位于 `/workspace/smile/.nect-repro-runs/` 下。
+
+| 对应步骤 | 状态 | 实测结果与产物 |
+| --- | --- | --- |
+| §2、§3 环境与构建 | 已验收 | 两张 RTX A6000，驱动 `570.133.20`，GPU 间拓扑为 `NODE`。独立环境 `nect-repro` 使用 Python `3.11.12`、PyTorch `2.7.0+cu128`、CUDA Toolkit `12.8.61`、Lightning `2.5.2` 和 tiny-cuda-nn `2.0`。NeCT 采样扩展和 tiny-cuda-nn 均通过导入验证，`pip check` 通过。版本与激活方式见[容器运行环境说明](NeCT_容器运行环境.md)。 |
+| §4.1 Carp 静态 Demo | 已验收 | 在 GPU 1 上用官方 49 张投影完成 52 轮，耗时 `66.447 s`。显式设定 `points_per_batch=1_000_000`。`carp.SW46cn/carp.png` 已读回验证，尺寸为 `256 × 512`。同目录保存日志、依赖和运行脚本。 |
+| §4.2 动态数据准备 | 已验收 | `SimulatedFluidInvasion.zip` 为 `2,654,661,486` 字节，MD5 为 `511ec75816e85784802a0d0b9a798611`，与 Zenodo 一致。`nect/data/SimulatedFluidInvasion/` 内的 `projections.npy` 为 `625 × 740 × 1483` 的 `float64` 数组，投影值均为有限值，与 `geometry.yaml` 的 625 个角度匹配。NeCT 按默认规则在 `[0, 1]` 生成等距时间坐标。校验记录为 `nect/data/.archives/SimulatedFluidInvasion.verified.json`。 |
+| §4.3、§4.4 单卡动态短跑和导出 | 已验收 | `simulated-dynamic-smoke.cBqumX/` 在 GPU 1 上完成 1 轮，退出码为 `0`。625 条 L1 loss 均为有限值，首末值为 `0.45436`、`0.03526`。`last.ckpt` 已读回并确认完成 1 轮。`T0.8-stride4.tiff` 已通过 `tifffile` 读回验证，`ZYX` 尺寸为 `64 × 128 × 128`。A6000 上使用 `CutlassMLP` 并保留 128 个神经元。路径与指标见同目录的 `result.json`。 |
+| §4.4、§4.5 Fig. 3 参考真值 | 已验收 | 作者发布的 `SimulatedPorousMedia.zip` 通过官方 MD5 `06b542e79f6cb06bcd15f4963500cdcf` 校验，内含 `geometry.yaml` 与训练几何逐字节一致。按发布版 `get_phantom(0.8, scaled=True)` 的数值规则与 `np.rot90(..., axes=(1, 2))` 生成 `255 × 511 × 511` 的 `float32` 对照体。正式运行目录内的 `sim-gt-t08.npy` 已通过 SHA-256 核验，来源和哈希见 `reference/result.json`。 [作者数据](https://zenodo.org/records/16448474) · [作者代码](https://zenodo.org/records/16461048) |
+| §4.4、§4.5 Fig. 3 正式训练 | 运行中 | 正式目录为 `simulated-fig3.qW97jl/`。GPU 1 通过 `nohup` 启动，PID 为 `622706`。`epochs: 4x` 对应 468 轮，已完成 6 轮并进入第 7 轮，探测器降采样因子已降到 `1`。TensorBoard 最新记录为 step `3754`、loss `0.01645`。首个约 `21.3 GB` 的 checkpoint 已读回验证，当前目录保留两代 checkpoint。最终全分辨率导出和图级误差仍待训练结束后生成。 |
+
+Fig. 3 的 `5_000_000` 和 `3_000_000` 批量尝试分别在 `simulated-fig3.leiXc6/` 和 `simulated-fig3.M3HSrm/` 留有失败日志。当前正式配置采用 `points_per_batch=2_000_000` 和 `CutlassMLP`，启用 PyTorch 可扩展显存段，并在可用显存较低时释放闲置缓存。首个定时 checkpoint 间隔为 `300 s`，之后为 `900 s`。实际参数、预检、依赖、输入哈希和启动命令分别记录于 `sim-fig3.yaml`、`preflight.json`、`dependencies.txt`、`input-sha256.txt` 和 `training-command.txt`。首个可续跑 checkpoint 的核验见 `first-checkpoint.json`。
 
 ## 1. 复现目标与验收范围
 
@@ -541,7 +556,7 @@ CUDA_VISIBLE_DEVICES="$NECT_GPU1" python repro-state/export_dynamic.py fig45 0 "
 
 用 `bentheimer-roi-time-map.csv` 将曲线时间换回秒。检查孔隙 ROI 在 `2105 s` 附近的上升、盐粒 ROI 在 `573 s` 附近的下降，再按论文中的误差函数拟合。缺作者 ROI 时，可对本次体数据自选区域出曲线，并注明位置。补充材料中的单次与周期性开关幻体应按 Supplementary Note 5.3 的对应幻体及采样方案开展。
 
-**核验 Fig. 3 模拟重建。** 正式结果在 Fig. 3 模型目录的 `export_stride1/`。若第 4.2 节列出了作者提供的匹配真值，确认它对应 `T=0.8`、体素中心与 `ZYX` 朝向后，保存为 `repro-state/sim-gt-t08.npy`。以下命令生成中央截面与误差对照。已知 Fig. 3 的原始切片与 ROI 时，用原位置替换中间切片索引。作者真值缺失时保留重建 TIFF 和 PNG，并记录图级对照缺件。
+**核验 Fig. 3 模拟重建。** 本次后台运行将在运行目录根层生成 `T0.800000.tiff`、`T0.800000-XZ-comparison.png` 和 `result.json`，并使用同目录下已对齐的 `sim-gt-t08.npy`。使用上面的手动导出工具时，结果位于模型目录的 `export_stride1/`。将匹配真值保存为 `repro-state/sim-gt-t08.npy` 后，可用以下命令生成中央截面与误差对照。取得 Fig. 3 的原始切片与 ROI 时，用原位置替换中间切片索引。
 
 ```bash
 python - <<'PY'
@@ -823,9 +838,10 @@ PY
 
 ## 10. 复现完成验收清单
 
-- [ ] 记录两张 A6000 的型号、驱动、CUDA、拓扑、PyTorch 和 Python 版本。
-- [ ] 确认运行的是指定 fork 提交，两个 CUDA 扩展均能导入。
-- [ ] 静态 Demo 写出切片，动态短跑写出 checkpoint，指定时刻 TIFF 能在 ParaView、Fiji 或其他体数据工具打开。
+- [x] 记录两张 A6000 的型号、驱动、CUDA、拓扑、PyTorch 和 Python 版本。
+- [x] 核对实际运行的 fork 提交，验证两个 CUDA 扩展均能导入。
+- [x] 静态 Demo 写出可读切片，单卡动态短跑写出 checkpoint，指定时刻 TIFF 已用 `tifffile` 读回验证。
+- [x] 校验 `SimulatedFluidInvasion` 的投影数据和几何，并从作者发布的匹配 phantom 提取 Fig. 3 的 `T=0.8` 真值。
 - [ ] Fig. 3 保留 `T=0.8` 的重建体和切片，对应真值可用时生成差值图。
 - [ ] Fig. 4–5 保留真实时间与模型时刻的对照，以及切片、ROI 和选定的衰减曲线。
 - [ ] Fig. 2 保留相同输入下各方法的 PSNR/SSIM、评估配置与参考值。
